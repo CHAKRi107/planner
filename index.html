@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<title>My Day Planner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+body { font-family: system-ui; background:#f4f6fb; margin:0; padding:20px; }
+.container { max-width:750px; margin:auto; position:relative; }
+h1 { text-align:center; }
+
+/* 🔔 แจ้งเตือน */
+.notify {
+  position:absolute;
+  top:5px;
+  right:10px;
+  font-size:24px;
+  cursor:pointer;
+}
+.dot {
+  position:absolute;
+  top:2px;
+  right:2px;
+  height:10px;
+  width:10px;
+  background:red;
+  border-radius:50%;
+  display:none;
+}
+
+.card { background:white; padding:15px; border-radius:12px; margin-bottom:15px; box-shadow:0 4px 10px rgba(0,0,0,.08); }
+
+input, select, button { padding:8px; margin:5px 0; border-radius:8px; border:1px solid #ddd; }
+button { cursor:pointer; border:none; }
+.add-btn { background:#4f46e5; color:white; width:100%; font-weight:bold; }
+
+.task { display:flex; justify-content:space-between; align-items:center; padding:10px; border-radius:10px; margin-bottom:8px; }
+.high { border-left:6px solid #ef4444; }
+.medium { border-left:6px solid #f59e0b; }
+.low { border-left:6px solid #10b981; }
+
+.task-info { flex:1; margin-left:10px; }
+.done { text-decoration:line-through; opacity:.5; }
+.badge { font-size:12px; padding:2px 8px; border-radius:20px; background:#eee; margin-right:5px; }
+
+.actions button { margin-left:5px; padding:4px 8px; font-size:12px; border-radius:6px; }
+.edit { background:#fbbf24; }
+.delete { background:#ef4444; color:white; }
+
+.empty { color:#888; font-style:italic; padding:10px 0; }
+
+.progress-bar { height:18px; background:#e5e7eb; border-radius:20px; overflow:hidden; }
+.progress { height:100%; background:#22c55e; text-align:center; color:white; font-size:12px; }
+.small { font-size:13px; color:#666; margin-bottom:6px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="notify" onclick="showNotifications()">
+🔔
+<div id="notifyDot" class="dot"></div>
+</div>
+
+<h1>📅 แพลนงานของฉัน</h1>
+
+<div class="card">
+<h3>➕ เพิ่ม / แก้ไขงาน</h3>
+<input type="hidden" id="editId">
+<input type="text" id="taskInput" placeholder="ต้องทำอะไร..." />
+<input type="date" id="dateInput" />
+<select id="categoryInput">
+<option>งาน</option><option>ส่วนตัว</option><option>สุขภาพ</option><option>เรียน</option>
+</select>
+<select id="priorityInput">
+<option value="low">ไม่รีบ</option>
+<option value="medium">สำคัญ</option>
+<option value="high">ด่วนมาก</option>
+</select>
+<button class="add-btn" onclick="saveTask()">บันทึกงาน</button>
+</div>
+
+<div class="card">
+<div class="small">📊 ความคืบหน้างานทั้งหมด</div>
+<div class="progress-bar"><div id="progressBar" class="progress">0%</div></div>
+</div>
+
+<div class="card">
+<h3>🔥 งานของวันนี้</h3>
+<div id="todayTasks"></div>
+</div>
+
+<div class="card">
+<h3>📌 งานทั้งหมด</h3>
+<div id="allTasks"></div>
+</div>
+
+<div class="card">
+<h3>✅ งานที่เสร็จแล้ว</h3>
+<div id="doneTasks"></div>
+</div>
+
+</div>
+
+<script>
+let tasks = JSON.parse(localStorage.getItem("tasks")) || [];
+
+function saveTasks(){ localStorage.setItem("tasks", JSON.stringify(tasks)); }
+
+function formatDate(dateStr){
+const d = new Date(dateStr);
+return d.getDate().toString().padStart(2,'0') + "/" +
+       (d.getMonth()+1).toString().padStart(2,'0') + "/" +
+       d.getFullYear();
+}
+
+function saveTask(){
+const id = editId.value;
+const text = taskInput.value.trim();
+const date = dateInput.value;
+const category = categoryInput.value;
+const priority = priorityInput.value;
+if(!text || !date) return alert("กรอกข้อมูลงานและวันที่ด้วย");
+
+if(id){
+const old = tasks.find(t=>t.id==id);
+tasks = tasks.map(t=>t.id==id ? {...t,text,date,category,priority,done:old.done} : t);
+}else{
+tasks.push({id:Date.now(),text,date,category,priority,done:false});
+}
+saveTasks(); clearForm(); renderTasks();
+}
+
+function editTask(id){
+const t = tasks.find(t=>t.id===id);
+editId.value=t.id; taskInput.value=t.text; dateInput.value=t.date;
+categoryInput.value=t.category; priorityInput.value=t.priority;
+window.scrollTo({top:0,behavior:"smooth"});
+}
+
+function deleteTask(id){
+if(confirm("ลบงานนี้?")){
+tasks = tasks.filter(t=>t.id!==id);
+saveTasks(); renderTasks();
+}
+}
+
+function toggleDone(id){
+tasks = tasks.map(t=>t.id===id?{...t,done:!t.done}:t);
+saveTasks(); renderTasks();
+}
+
+function renderTasks(){
+const now = new Date();
+const today = now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,'0')+"-"+String(now.getDate()).padStart(2,'0');
+
+todayTasks.innerHTML=""; allTasks.innerHTML=""; doneTasks.innerHTML="";
+let todayCount=0, doneCount=0;
+
+tasks.forEach(task=>{
+const html=`
+<div class="task ${task.priority}">
+<input type="checkbox" ${task.done?"checked":""} onclick="toggleDone(${task.id})">
+<div class="task-info ${task.done?"done":""}">
+<div><span class="badge">${task.category}</span> ${task.text}</div>
+<small>${formatDate(task.date)}</small>
+</div>
+<div class="actions">
+<button class="edit" onclick="editTask(${task.id})">แก้ไข</button>
+<button class="delete" onclick="deleteTask(${task.id})">ลบ</button>
+</div>
+</div>`;
+
+if(task.done){
+doneTasks.innerHTML+=html; doneCount++;
+}else{
+allTasks.innerHTML+=html;
+if(task.date===today){ todayTasks.innerHTML+=html; todayCount++; }
+}
+});
+
+if(todayCount===0) todayTasks.innerHTML=`<div class="empty">ไม่มีงานวันนี้ 🎉</div>`;
+if(doneCount===0) doneTasks.innerHTML=`<div class="empty">ยังไม่มีงานที่ทำเสร็จ</div>`;
+
+updateProgress();
+updateNotificationDot();
+}
+
+function updateProgress(){
+if(tasks.length===0){ progressBar.style.width="0%"; progressBar.innerText="0%"; return; }
+const done = tasks.filter(t=>t.done).length;
+const percent = Math.round((done/tasks.length)*100);
+progressBar.style.width = percent+"%";
+progressBar.innerText = percent+"%";
+}
+
+function updateNotificationDot(){
+const now = new Date();
+const tomorrow = new Date(now); tomorrow.setDate(now.getDate()+1);
+const tDate = tomorrow.getFullYear()+"-"+String(tomorrow.getMonth()+1).padStart(2,'0')+"-"+String(tomorrow.getDate()).padStart(2,'0');
+
+const hasUpcoming = tasks.some(t=>t.date===tDate && !t.done);
+document.getElementById("notifyDot").style.display = hasUpcoming ? "block" : "none";
+}
+
+function showNotifications(){
+const now = new Date();
+const tomorrow = new Date(now); tomorrow.setDate(now.getDate()+1);
+const tDate = tomorrow.getFullYear()+"-"+String(tomorrow.getMonth()+1).padStart(2,'0')+"-"+String(tomorrow.getDate()).padStart(2,'0');
+
+const tmrTasks = tasks.filter(t=>t.date===tDate && !t.done);
+if(tmrTasks.length===0) return alert("ไม่มีงานด่วนพรุ่งนี้ 👍");
+
+alert("🔔 พรุ่งนี้มีงาน:\n" + tmrTasks.map(t=>"• "+t.text).join("\n"));
+}
+
+function clearForm(){ editId.value=""; taskInput.value=""; dateInput.value=""; }
+
+renderTasks();
+</script>
+</body>
+</html>
